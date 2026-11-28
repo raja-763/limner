@@ -170,13 +170,37 @@ final class AppTests: XCTestCase {
         XCTAssertNil(ItemPicture(imageData: Data("not a picture".utf8)))
     }
 
-    func testOnlyTheItemsOutlineIsCaptured() throws {
+    func testTheItemsOutline() throws {
         let area = try XCTUnwrap(ItemReader.area(fromEdges: [606, 279, 906, 439]))
         XCTAssertEqual(area, CGRect(x: 606, y: 279, width: 300, height: 160))
-        let file = URL(fileURLWithPath: "/tmp/x.png")
-        XCTAssertEqual(ItemReader.captureArguments(area, to: file), ["-x", "-t", "png", "-R606,279,300,160", "/tmp/x.png"])
         // A display to the left has negative positions.
         XCTAssertEqual(ItemReader.area(fromEdges: [-1900, -90, -1800, -40])?.origin, CGPoint(x: -1900, y: -90))
+    }
+
+    func testTheItemsWindowIsFoundUnderACurtain() {
+        let screen = CGRect(x: 0, y: 0, width: 1500, height: 900)
+        let curtain = ScreenWindow(id: 1, owner: 10, ownerName: "VoiceOver", frame: screen, layer: 2997)
+        let hidden = ScreenWindow(id: 2, owner: 11, ownerName: "Overlay", frame: screen, isVisible: false)
+        let other = ScreenWindow(id: 3, owner: 12, ownerName: "TurnOver", frame: screen, layer: 1000)
+        let ours = ScreenWindow(id: 4, owner: 99, ownerName: "Limner", frame: screen)
+        let floating = ScreenWindow(id: 5, owner: 13, ownerName: "Chat", frame: screen)
+        let mail = ScreenWindow(id: 6, owner: 20, ownerName: "Mail", frame: CGRect(x: 100, y: 100, width: 800, height: 600))
+        let all = [curtain, hidden, other, ours, floating, mail]
+        let area = CGRect(x: 200, y: 200, width: 100, height: 50)
+        XCTAssertEqual(ItemReader.window(holding: area, in: all, front: 20, own: 99), mail)
+        XCTAssertEqual(ItemReader.window(holding: area, in: all, front: nil, own: 99), floating)
+        XCTAssertNil(ItemReader.window(holding: CGRect(x: 3000, y: 0, width: 50, height: 50), in: all, front: 20, own: 99))
+    }
+
+    func testTheItemIsCutOutOfItsWindow() {
+        let window = CGRect(x: 100, y: 100, width: 800, height: 600)
+        let picture = CGSize(width: 1600, height: 1200)
+        XCTAssertEqual(ItemReader.crop(CGRect(x: 200, y: 150, width: 300, height: 160), window: window, picture: picture),
+                       CGRect(x: 200, y: 100, width: 600, height: 320))
+        // Only what is inside the window is kept.
+        XCTAssertEqual(ItemReader.crop(CGRect(x: 850, y: 650, width: 300, height: 160), window: window, picture: picture),
+                       CGRect(x: 1500, y: 1100, width: 100, height: 100))
+        XCTAssertNil(ItemReader.crop(CGRect(x: 2000, y: 0, width: 50, height: 50), window: window, picture: picture))
     }
 
     func testAnEmptyOutlineIsNotCaptured() {

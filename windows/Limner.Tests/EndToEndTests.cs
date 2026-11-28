@@ -20,14 +20,17 @@ public class EndToEndTests
 {
     private const ushort Shift = 0x10, Control = 0x11, Return = 0x0D, Escape = 0x1B, F24 = 0x87;
 
-    [Fact]
-    public void DescribesTheFocusedItemThenAnswersAFollowUpByKeyboard()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // A black sheet over the screen, as a screen curtain puts there.
+    public void DescribesTheFocusedItemThenAnswersAFollowUpByKeyboard(bool curtain)
     {
         using var mock = new MockClaude();
         mock.Answer("A red square.");
         mock.Answer("It is red.");
         using var scene = new Scene(mock.Url);
         scene.Focus();
+        if (curtain) scene.DrawCurtain();
 
         Keyboard.Press(Control, Shift, '1');
         var description = scene.WaitForWindow("Limner Description");
@@ -87,6 +90,7 @@ public class EndToEndTests
         private readonly Process _limner;
         private Form _form = null!;
         private Button _item = null!;
+        private Form? _curtain;
 
         public Scene(string url)
         {
@@ -131,6 +135,17 @@ public class EndToEndTests
             Assert.Fail("The test window could not be brought to the front");
         }
 
+        /// <summary>Covers every screen in black without taking the focus or the mouse.</summary>
+        public void DrawCurtain()
+        {
+            _form.Invoke(() =>
+            {
+                _curtain = new Curtain { Bounds = SystemInformation.VirtualScreen };
+                _curtain.Show();
+            });
+            Thread.Sleep(500);
+        }
+
         public AutomationElement WaitForWindow(string title)
         {
             var timer = Stopwatch.StartNew();
@@ -154,9 +169,41 @@ public class EndToEndTests
         {
             try { _limner.Kill(); _limner.WaitForExit(5000); }
             catch (InvalidOperationException) { }
+            _form.Invoke(() => _curtain?.Close());
             _form.Invoke(_form.Close);
             _thread.Join(5000);
         }
+    }
+}
+
+internal sealed class Curtain : Form
+{
+    public Curtain()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Color.Black;
+        ShowInTaskbar = false;
+        TopMost = true;
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            const int layered = 0x80000, transparent = 0x20, noActivate = 0x08000000, toolWindow = 0x80;
+            var settings = base.CreateParams;
+            settings.ExStyle |= layered | transparent | noActivate | toolWindow;
+            return settings;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Opacity = 1; // A layered window shows nothing until its opacity is set.
     }
 }
 

@@ -22,6 +22,7 @@ public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     public var onPreferences: () -> Void = {}
     /// When a window last came forward. The screen reader is busy announcing it for a moment.
     private var shownAt = Date.distantPast
+    private var waitingToSpeak: DispatchWorkItem?
     /// Puts text on the clipboard.
     var copy: (String) -> Void = { text in
         NSPasteboard.general.clearContents()
@@ -86,9 +87,13 @@ public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     }
 
     /// Says it once the window has been announced, so neither cuts the other off.
+    /// Only the newest waiting message is said.
     public func announce(_ message: String) {
+        waitingToSpeak?.cancel()
+        let next = DispatchWorkItem { Self.speak(message) }
+        waitingToSpeak = next
         let wait = max(0, shownAt.addingTimeInterval(0.9).timeIntervalSinceNow)
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { Self.speak(message) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: next)
     }
 
     public static func speak(_ message: String) {

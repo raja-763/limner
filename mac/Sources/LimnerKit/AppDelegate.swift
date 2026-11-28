@@ -35,6 +35,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         toggleOpenAtLogin: { [unowned self] in toggleOpenAtLogin() },
         announce: Windows.speak))
     private var hasDescribed = false
+    private var isReading = false
 
     private struct KeyMissing: LocalizedError {
         var errorDescription: String? { "No API key yet. Press Command K to add one, then Command T to try again." }
@@ -71,16 +72,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func describeItem() {
         log.notice("describe requested")
+        guard !isReading else { return }
+        isReading = true
         // Read the item before showing anything, while the screen reader is still on it.
-        do {
-            let item = try ItemReader.current()
-            log.notice("item read")
-            hasDescribed = true
-            windows.describe(item)
-        } catch {
-            // The kind of problem only: never what was on screen.
-            log.notice("item not read: \(String(describing: error), privacy: .public)")
-            windows.fail(error.localizedDescription)
+        Task {
+            defer { isReading = false }
+            do {
+                let item = try await ItemReader.current()
+                log.notice("item read")
+                hasDescribed = true
+                windows.describe(item)
+            } catch {
+                // The kind of problem only: never what was on screen.
+                log.notice("item not read: \(String(describing: error), privacy: .public)")
+                windows.fail(error.localizedDescription)
+            }
         }
     }
 

@@ -49,6 +49,8 @@ internal static class ItemReader
 {
     private const int SmallestSide = 8;
 
+    public const string Blank = "The picture of that item came out black, so it was not sent.";
+
     public const string Nothing =
         "Nothing to describe. Move the focus to a message or picture, or copy a picture first.";
 
@@ -75,16 +77,77 @@ internal static class ItemReader
             if (!lookup.Wait(TimeSpan.FromSeconds(4)) || lookup.Result is not { } found) return null;
             var visible = Rectangle.Intersect(found.Area, SystemInformation.VirtualScreen);
             if (visible.Width < SmallestSide || visible.Height < SmallestSide) return null;
-            using var screenshot = new Bitmap(visible.Width, visible.Height);
-            using (var graphics = Graphics.FromImage(screenshot))
-                graphics.CopyFromScreen(visible.Location, Point.Empty, visible.Size);
-            return new FocusedItem(ItemPicture.From(screenshot), found.Name);
+            // The window's own picture comes first: a screen curtain is not in it.
+            using var picture = FromWindow(Native.GetForegroundWindow(), visible) ?? FromScreen(visible);
+            if (IsBlack(picture)) throw new ItemException(Blank);
+            return new FocusedItem(ItemPicture.From(picture), found.Name);
+        }
+        catch (ItemException)
+        {
+            throw;
         }
         catch (Exception)
         {
             // The element may vanish while it is read; the copied picture is the fallback.
             return null;
         }
+    }
+
+    /// <summary>
+    /// Asks the window to draw itself and cuts out the item. Null if the item is not in that
+    /// window or the window will not draw.
+    /// </summary>
+    private static Bitmap? FromWindow(IntPtr window, Rectangle item)
+    {
+        if (window == IntPtr.Zero || !Native.GetWindowRect(window, out var edges)) return null;
+        var frame = Rectangle.FromLTRB(edges.Left, edges.Top, edges.Right, edges.Bottom);
+        if (!frame.Contains(item.Location + new Size(item.Width / 2, item.Height / 2))) return null;
+        using var whole = new Bitmap(frame.Width, frame.Height);
+        using (var graphics = Graphics.FromImage(whole))
+        {
+            var context = graphics.GetHdc();
+            try
+            {
+                if (!Native.PrintWindow(window, context, Native.PW_RENDERFULLCONTENT)) return null;
+            }
+            finally
+            {
+                graphics.ReleaseHdc(context);
+            }
+        }
+        var part = Rectangle.Intersect(item, frame);
+        if (part.Width < SmallestSide || part.Height < SmallestSide) return null;
+        part.Offset(-frame.X, -frame.Y);
+        var cut = whole.Clone(part, whole.PixelFormat);
+        if (!IsBlack(cut)) return cut;
+        cut.Dispose();
+        return null;
+    }
+
+    private static Bitmap FromScreen(Rectangle item)
+    {
+        var screenshot = new Bitmap(item.Width, item.Height);
+        using var graphics = Graphics.FromImage(screenshot);
+        graphics.CopyFromScreen(item.Location, Point.Empty, item.Size);
+        return screenshot;
+    }
+
+    internal static bool IsBlack(Bitmap picture)
+    {
+        // Shrunk to a small grid, anything visible still leaves a lighter square.
+        using var small = new Bitmap(64, 64);
+        using (var graphics = Graphics.FromImage(small))
+        {
+            graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            graphics.DrawImage(picture, 0, 0, small.Width, small.Height);
+        }
+        for (var x = 0; x < small.Width; x++)
+        for (var y = 0; y < small.Height; y++)
+        {
+            var colour = small.GetPixel(x, y);
+            if (colour.A > 0 && Math.Max(colour.R, Math.Max(colour.G, colour.B)) >= 3) return false;
+        }
+        return true;
     }
 
     internal static FocusedItem? FromClipboard()

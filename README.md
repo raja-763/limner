@@ -55,6 +55,10 @@ Claude subscription.
 
 ## Using it
 
+Limner takes its picture from the item's own window, so it works with VoiceOver's screen curtain
+on. On Windows it does the same, to work under a screen curtain or ScreenShade. If a picture still
+comes out black, Limner says so and sends nothing.
+
 **On a Mac:** with VoiceOver on, put the VoiceOver cursor on a message or picture and press the
 shortcut. There is nothing to select or copy. With VoiceOver off, copy a picture first.
 
@@ -113,7 +117,9 @@ pictures nor descriptions to its logs.
 
 ## Limits
 
-- Only what is visible on screen is captured. Scroll a picture fully into view first.
+- Only the part of the item inside its window is captured. Scroll a picture fully into view first.
+- Tested with VoiceOver's screen curtain. Not yet tested with NVDA's screen curtain, JAWS
+  ScreenShade or speech from NVDA or JAWS.
 - On Mac, items are read through VoiceOver. With another screen reader alone, copy the picture.
 - On Windows, **Control+Shift+1** is also an Outlook Quick Step shortcut. While Limner is running,
   the shortcut goes to Limner. Choose another in Preferences if you use Quick Steps.

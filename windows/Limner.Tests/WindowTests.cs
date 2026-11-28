@@ -116,6 +116,17 @@ public class WindowTests
     });
 
     [Fact]
+    public void ABlackPictureIsRecognised() => Sta.Run(() =>
+    {
+        using var picture = new Bitmap(600, 320);
+        using var graphics = Graphics.FromImage(picture);
+        graphics.Clear(Color.Black);
+        Assert.True(ItemReader.IsBlack(picture));
+        graphics.FillRectangle(Brushes.White, 200, 100, 120, 40);
+        Assert.False(ItemReader.IsBlack(picture));
+    });
+
+    [Fact]
     public void ACopiedPictureCanBeUsed() => Sta.Run(() =>
     {
         Clipboard.Clear();

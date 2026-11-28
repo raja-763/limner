@@ -1,5 +1,6 @@
 import AppKit
 import LimnerCore
+import ScreenCaptureKit
 
 /// What the user wants described.
 public struct FocusedItem {
@@ -40,8 +41,36 @@ public enum ItemError: LocalizedError, Equatable {
         case .cannotRead:
             return "The picture of the item could not be taken."
         case .blank:
-            return "The picture came out black. If macOS is asking to let Limner see your screen, "
-                + "choose Allow, then try again."
+            return "The picture of that item came out black. If macOS is asking to let Limner see "
+                + "your screen, choose Allow, then try again."
+        }
+    }
+}
+
+/// A window on screen, as macOS lists it.
+struct ScreenWindow: Equatable {
+    var id: CGWindowID
+    var owner: pid_t
+    var ownerName: String
+    /// Measured from the top left of the main display, as VoiceOver measures.
+    var frame: CGRect
+    var layer: Int = 0
+    var isVisible: Bool = true
+
+    /// Front to back.
+    static func onScreen() -> [ScreenWindow] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap { entry in
+            guard let id = entry[kCGWindowNumber as String] as? CGWindowID,
+                  let owner = entry[kCGWindowOwnerPID as String] as? pid_t,
+                  let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            // A window that may not be shared is an overlay such as VoiceOver's.
+            let visible = (entry[kCGWindowAlpha as String] as? Double ?? 1) > 0
+                && (entry[kCGWindowSharingState as String] as? Int ?? 1) != 0
+            return ScreenWindow(id: id, owner: owner,
+                                ownerName: entry[kCGWindowOwnerName as String] as? String ?? "",
+                                frame: frame, layer: entry[kCGWindowLayer as String] as? Int ?? 0, isVisible: visible)
         }
     }
 }
@@ -64,7 +93,7 @@ public enum ItemReader {
 
     private static let smallestSide: CGFloat = 8
 
-    public static func current() throws -> FocusedItem {
+    public static func current() async throws -> FocusedItem {
         guard NSWorkspace.shared.isVoiceOverEnabled else { return try fromClipboard(.general) }
         var failure: NSDictionary?
         let result = NSAppleScript(source: script)?.executeAndReturnError(&failure)
@@ -75,11 +104,16 @@ public enum ItemReader {
         }
         let edges = (0..<bounds.numberOfItems).compactMap { bounds.atIndex($0 + 1)?.doubleValue }
         guard let area = area(fromEdges: edges) else { throw ItemError.notOnScreen }
+        let spoken = result.atIndex(2)?.stringValue ?? ""
         guard CGPreflightScreenCaptureAccess() else {
             CGRequestScreenCaptureAccess()
             throw ItemError.noScreenAccess
         }
-        return FocusedItem(picture: try capture(area), spokenText: result.atIndex(2)?.stringValue ?? "")
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard let holder = window(holding: area, in: ScreenWindow.onScreen(), front: front) else {
+            throw ItemError.notOnScreen
+        }
+        return FocusedItem(picture: try await capture(area, from: holder.id), spokenText: spoken)
     }
 
     /// Asks for both permissions at startup, so their questions do not move the
@@ -104,21 +138,60 @@ public enum ItemReader {
         return CGRect(x: edges[0], y: edges[1], width: width, height: height)
     }
 
-    /// The arguments that make the system's screenshot tool silently save only this area.
-    static func captureArguments(_ area: CGRect, to file: URL) -> [String] {
-        ["-x", "-t", "png",
-         "-R\(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))", file.path]
+    /// The window the item is in: the front app's window under its middle, or failing that the
+    /// topmost one there. Screen curtains and VoiceOver's own overlays are passed over.
+    static func window(holding area: CGRect, in windows: [ScreenWindow], front: pid_t?,
+                       own: pid_t = ProcessInfo.processInfo.processIdentifier) -> ScreenWindow? {
+        let middle = CGPoint(x: area.midX, y: area.midY)
+        let candidates = windows.filter { window in
+            window.frame.contains(middle) && window.isVisible && window.owner != own
+                && !["VoiceOver", "Window Server"].contains(window.ownerName)
+                && !(window.ownerName.hasPrefix("TurnOver") && window.layer > 0)
+        }
+        return candidates.first { $0.owner == front } ?? candidates.first
     }
 
-    private static func capture(_ area: CGRect) throws -> ItemPicture {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("limner-\(UUID().uuidString).png")
-        defer { try? FileManager.default.removeItem(at: file) }
-        let tool = Process()
-        tool.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        tool.arguments = captureArguments(area, to: file)
-        try tool.run()
-        tool.waitUntilExit()
-        guard tool.terminationStatus == 0, let data = try? Data(contentsOf: file),
+    /// Where the item is in a picture of its window, or nil if hardly any of it is inside.
+    static func crop(_ area: CGRect, window: CGRect, picture: CGSize) -> CGRect? {
+        guard window.width > 0, window.height > 0 else { return nil }
+        let across = picture.width / window.width, down = picture.height / window.height
+        let part = CGRect(x: (area.minX - window.minX) * across, y: (area.minY - window.minY) * down,
+                          width: area.width * across, height: area.height * down)
+            .integral.intersection(CGRect(origin: .zero, size: picture))
+        return part.width >= smallestSide && part.height >= smallestSide ? part : nil
+    }
+
+    /// Takes a picture of the item's own window, not of the screen, so a screen curtain or
+    /// anything else lying on top does not end up in the picture.
+    nonisolated private static func capture(_ area: CGRect, from id: CGWindowID) async throws -> ItemPicture {
+        let image: CGImage
+        let frame: CGRect
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let window = content.windows.first(where: { $0.windowID == id }) else { throw ItemError.cannotRead }
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+            let settings = SCStreamConfiguration()
+            settings.width = Int(window.frame.width * CGFloat(filter.pointPixelScale))
+            settings.height = Int(window.frame.height * CGFloat(filter.pointPixelScale))
+            settings.showsCursor = false
+            settings.ignoreShadowsSingleWindow = true
+            image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: settings)
+            frame = window.frame
+        } catch let error as SCStreamError where error.code == .userDeclined {
+            throw ItemError.noScreenAccess
+        } catch let error as ItemError {
+            throw error
+        } catch {
+            throw ItemError.cannotRead
+        }
+        return try await picture(of: area, in: image, window: frame)
+    }
+
+    private static func picture(of area: CGRect, in image: CGImage, window: CGRect) throws -> ItemPicture {
+        let size = CGSize(width: image.width, height: image.height)
+        guard let part = crop(area, window: window, picture: size) else { throw ItemError.notOnScreen }
+        guard let cut = image.cropping(to: part),
+              let data = NSBitmapImageRep(cgImage: cut).representation(using: .png, properties: [:]),
               let picture = ItemPicture(imageData: data) else { throw ItemError.cannotRead }
         if isBlack(data) { throw ItemError.blank }
         return picture
