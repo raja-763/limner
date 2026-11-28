@@ -90,6 +90,14 @@ public class WindowTests
     });
 
     [Fact]
+    public void AFailureCanBeReadInTheWindow() => Sta.Run(() =>
+    {
+        using var windows = Make(new Queue<string>(), []);
+        windows.Fail("Nothing to describe.");
+        Assert.Equal("Failed. Nothing to describe.", windows.DescriptionText.Text);
+    });
+
+    [Fact]
     public void TextAreasHaveNames() => Sta.Run(() =>
     {
         using var windows = Make(new Queue<string>(), []);

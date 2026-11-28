@@ -19,6 +19,7 @@ public enum ItemError: LocalizedError, Equatable {
     case noScreenAccess
     case notOnScreen
     case cannotRead
+    case blank
 
     public var errorDescription: String? {
         switch self {
@@ -38,6 +39,9 @@ public enum ItemError: LocalizedError, Equatable {
             return "That item is not visible on screen. Scroll it into view and try again."
         case .cannotRead:
             return "The picture of the item could not be taken."
+        case .blank:
+            return "The picture came out black. If macOS is asking to let Limner see your screen, "
+                + "choose Allow, then try again."
         }
     }
 }
@@ -116,7 +120,25 @@ public enum ItemReader {
         tool.waitUntilExit()
         guard tool.terminationStatus == 0, let data = try? Data(contentsOf: file),
               let picture = ItemPicture(imageData: data) else { throw ItemError.cannotRead }
+        if isBlack(data) { throw ItemError.blank }
         return picture
+    }
+
+    /// macOS gives a black picture while it is still asking whether Limner may see the screen.
+    static func isBlack(_ data: Data) -> Bool {
+        guard let bitmap = NSBitmapImageRep(data: data)?.cgImage else { return false }
+        // Shrunk to a small grid, anything visible still leaves a lighter square.
+        let side = 64
+        var pixels = [UInt8](repeating: 0, count: side * side)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(bitmap, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return drawn && pixels.allSatisfy { $0 < 3 }
     }
 
     static func fromClipboard(_ pasteboard: NSPasteboard) throws -> FocusedItem {

@@ -14,8 +14,9 @@ It lives in the Mac menu bar and the Windows system tray, and is worked entirely
 | Mac | **Control+Command+Shift+1** |
 | Windows | **Control+Shift+1** |
 
-On a Mac, **Control+Option+Command+Shift+1** works too, but only with VoiceOver off: Control+Option
-is VoiceOver's own modifier, so VoiceOver takes that combination before any app can.
+You can choose another shortcut in Preferences. On a Mac, any shortcut with Control+Option reaches
+Limner only with VoiceOver off, because VoiceOver takes those combinations before any app can. That
+is why the default is not Control+Option+Command+Shift+1.
 
 ## Install
 
@@ -42,7 +43,7 @@ under General.
 
 Unzip `Limner-…-windows-x64.zip` and run `Limner.exe`. It appears in the system tray. Windows may
 warn about an unknown publisher: choose **More info**, then **Run anyway**. Choose
-**Start with Windows** in the tray menu if you want it always running.
+**Start with Windows** in Preferences if you want it always running.
 
 ## Claude API key
 
@@ -75,6 +76,7 @@ or that the picture could not be recognised. The same words are shown at the top
 | Copy the description or answers | Command+Shift+C | Control+Shift+C |
 | Try again after a failure | Command+T | Control+T |
 | Set the API key | Command+K | Control+K |
+| Open Preferences | Command+Comma | Control+Comma |
 | Close the window | Escape | Escape |
 
 Tab moves between the question box and the answers. Closing the description window returns you to
@@ -82,6 +84,25 @@ the app you came from.
 
 The window shortcuts avoid the keys screen readers use: VoiceOver's Control+Option and Caps Lock,
 and NVDA's and JAWS's Insert and Caps Lock.
+
+## Preferences
+
+Open them from the menu bar or tray icon, or press **Command+Comma** (Mac) or **Control+Comma**
+(Windows) in a Limner window.
+
+| What it does | Mac | Windows |
+|---|---|---|
+| Choose the shortcut | Tab to the shortcut box and type the keys | Tab to the shortcut box and type the keys |
+| Go back to the default shortcut | Command+D | Control+D |
+| Set the API key | Command+K | Control+K |
+| Open at login, or start with Windows | Command+L | Control+L |
+| Open the Control VoiceOver permission | Command+1 | not needed |
+| Open the screen recording permission | Command+2 | not needed |
+| Open VoiceOver Utility for AppleScript control | Command+3 | not needed |
+
+A Mac shortcut needs Command plus Control, Option or Shift. A Windows shortcut needs Control and
+Shift. Limner shows whether each Mac permission is allowed and opens the right setting. Only you
+can change a permission: macOS does not let an app grant its own.
 
 ## Privacy
 
@@ -95,7 +116,8 @@ pictures nor descriptions to its logs.
 - Only what is visible on screen is captured. Scroll a picture fully into view first.
 - On Mac, items are read through VoiceOver. With another screen reader alone, copy the picture.
 - On Windows, **Control+Shift+1** is also an Outlook Quick Step shortcut. While Limner is running,
-  the shortcut goes to Limner.
+  the shortcut goes to Limner. Choose another in Preferences if you use Quick Steps.
+- On macOS 15 or later, macOS may ask from time to time whether Limner may still see the screen.
 
 ## Build from source
 

@@ -35,7 +35,7 @@ internal sealed class KeyboardForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         foreach (var control in body)
         {
-            var stretches = control is TextBox { ReadOnly: true };
+            var stretches = control is TextBox { Multiline: true, ReadOnly: true };
             layout.RowStyles.Add(stretches ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.AutoSize));
             control.Dock = DockStyle.Fill;
             layout.Controls.Add(control);
@@ -79,7 +79,7 @@ internal sealed class LimnerWindows : IDisposable
 {
     public const string DescriptionHelp =
         "Control R asks a follow-up. Control Shift C copies the description. " +
-        "Control T tries again. Control K sets the API key. Escape closes.";
+        "Control T tries again. Control K sets the API key. Control Comma opens Preferences. Escape closes.";
     public const string FollowUpHelp =
         "Enter sends your question. Control D goes back to the description. " +
         "Control Shift C copies the answers. Escape closes this window.";
@@ -96,6 +96,8 @@ internal sealed class LimnerWindows : IDisposable
     /// <summary>Asks the app to set the API key.</summary>
     public Action SetKey { get; set; } = () => { };
 
+    public Action OpenPreferences { get; set; } = () => { };
+
     /// <summary>Puts text on the clipboard.</summary>
     public Action<string> Copy { get; set; } = text => Clipboard.SetText(text);
 
@@ -110,6 +112,7 @@ internal sealed class LimnerWindows : IDisposable
         description[Keys.Control | Keys.Shift | Keys.C] = CopyDescription;
         description[Keys.Control | Keys.T] = _session.TryAgain;
         description[Keys.Control | Keys.K] = () => SetKey();
+        description[Keys.Control | Keys.Oemcomma] = () => OpenPreferences();
         description[Keys.Control | Keys.W] = DescriptionForm.Close;
         description[Keys.Escape] = DescriptionForm.Close;
 
@@ -119,6 +122,7 @@ internal sealed class LimnerWindows : IDisposable
         followUp[Keys.Control | Keys.D] = ShowDescription;
         followUp[Keys.Control | Keys.Shift | Keys.C] = CopyAnswers;
         followUp[Keys.Control | Keys.K] = () => SetKey();
+        followUp[Keys.Control | Keys.Oemcomma] = () => OpenPreferences();
         followUp[Keys.Control | Keys.W] = FollowUpForm.Close;
         followUp[Keys.Escape] = FollowUpForm.Close;
 
@@ -138,9 +142,11 @@ internal sealed class LimnerWindows : IDisposable
     };
 
     /// <summary>The screen reader says this without moving, like a live region on a web page.</summary>
-    public void Announce(string message)
+    public void Announce(string message) => Announce(message,
+        FollowUpForm.Visible && Form.ActiveForm == FollowUpForm ? FollowUpForm : DescriptionForm);
+
+    public void Announce(string message, KeyboardForm source)
     {
-        var source = FollowUpForm.Visible && Form.ActiveForm == FollowUpForm ? FollowUpForm : DescriptionForm;
         if (!source.Status.IsHandleCreated) return;
         source.Status.AccessibilityObject.RaiseAutomationNotification(AutomationNotificationKind.ActionCompleted,
             AutomationNotificationProcessing.ImportantMostRecent, message);
@@ -208,7 +214,8 @@ internal sealed class LimnerWindows : IDisposable
     {
         DescriptionForm.Status.Text = _session.Status;
         FollowUpForm.Status.Text = _session.Status;
-        Show(DescriptionText, Lines(_session.Description));
+        // Until there is a description, the box holds the status, so it is read on arrival.
+        Show(DescriptionText, Lines(_session.HasDescription ? _session.Description : _session.Status));
         Show(Answers, Lines(string.Join("\n\n",
             _session.FollowUps.Select(item => $"You asked: {item.Question}\n{item.Answer}"))));
         if (Question.TextLength == 0 && _session.Unanswered is { } unanswered) Question.Text = unanswered;

@@ -36,7 +36,7 @@ internal static class Program
             using var image = new Bitmap(32, 32);
             var picture = ItemPicture.From(image);
             _ = new ClaudeClient("unused");
-            using var hotKey = new HotKey();
+            using var hotKey = new HotKey(KeyShortcut.Standard);
             result = $"picture: {picture.MediaType}, {picture.Data.Length} bytes\n" +
                      $"Control+Shift+1 registered: {(hotKey.IsRegistered ? "yes" : "no")}";
             passed = hotKey.IsRegistered && picture.Data.Length > 0;

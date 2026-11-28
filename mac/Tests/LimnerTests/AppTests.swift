@@ -92,6 +92,7 @@ final class AppTests: XCTestCase {
         windows.describe(try item())
         await windows.session.settle()
         XCTAssertEqual(answers.spoken.last, "Failed. Claude is busy. Wait a moment and try again.")
+        XCTAssertEqual(windows.descriptionText.string, "Failed. Claude is busy. Wait a moment and try again.")
 
         try press("r", in: windows.descriptionWindow)
         XCTAssertFalse(windows.followUpWindow.isVisible)
@@ -182,6 +183,17 @@ final class AppTests: XCTestCase {
         XCTAssertNil(ItemReader.area(fromEdges: [10, 10, 10, 10]))
         XCTAssertNil(ItemReader.area(fromEdges: [10, 10, 12, 200]))
         XCTAssertNil(ItemReader.area(fromEdges: [1, 2]))
+    }
+
+    func testABlackPictureIsRecognisedAsBlocked() throws {
+        let black = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 600, pixelsHigh: 320,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        for x in 0..<600 { for y in 0..<320 { black.setColor(NSColor(deviceRed: 0, green: 0, blue: 0, alpha: 1), atX: x, y: y) } }
+        XCTAssertTrue(ItemReader.isBlack(try XCTUnwrap(black.representation(using: .png, properties: [:]))))
+        // White words on black are not blank.
+        for x in 200..<320 { for y in 100..<140 { black.setColor(NSColor(deviceRed: 1, green: 1, blue: 1, alpha: 1), atX: x, y: y) } }
+        XCTAssertFalse(ItemReader.isBlack(try XCTUnwrap(black.representation(using: .png, properties: [:]))))
     }
 
     func testCopiedPictureIsUsedWithoutVoiceOver() throws {

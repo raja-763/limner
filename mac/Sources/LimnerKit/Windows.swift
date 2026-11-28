@@ -4,7 +4,7 @@ import AppKit
 @MainActor
 public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     static let descriptionHelp = "Command R asks a follow-up. Command Shift C copies the description. "
-        + "Command T tries again. Command K sets the API key. Escape closes."
+        + "Command T tries again. Command K sets the API key. Command Comma opens Preferences. Escape closes."
     static let followUpHelp = "Return sends your question. Command D goes back to the description. "
         + "Command Shift C copies the answers. Escape closes this window."
 
@@ -19,6 +19,9 @@ public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
     /// Asks the app to set the API key.
     public var onSetKey: () -> Void = {}
+    public var onPreferences: () -> Void = {}
+    /// When a window last came forward. The screen reader is busy announcing it for a moment.
+    private var shownAt = Date.distantPast
     /// Puts text on the clipboard.
     var copy: (String) -> Void = { text in
         NSPasteboard.general.clearContents()
@@ -60,6 +63,7 @@ public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
             .init(key: "c", modifiers: [.command, .shift]) { [weak self] in self?.copyDescription() },
             .init(key: "t") { [weak self] in self?.session.tryAgain() },
             .init(key: "k") { [weak self] in self?.onSetKey() },
+            .init(key: ",") { [weak self] in self?.onPreferences() },
             .init(key: "w") { [weak self] in self?.descriptionWindow.performClose(nil) },
             .init(key: "\u{1b}", modifiers: []) { [weak self] in self?.descriptionWindow.performClose(nil) },
         ]
@@ -68,6 +72,7 @@ public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
             .init(key: "d") { [weak self] in self?.showDescription() },
             .init(key: "c", modifiers: [.command, .shift]) { [weak self] in self?.copyAnswers() },
             .init(key: "k") { [weak self] in self?.onSetKey() },
+            .init(key: ",") { [weak self] in self?.onPreferences() },
             .init(key: "w") { [weak self] in self?.followUpWindow.performClose(nil) },
             .init(key: "\u{1b}", modifiers: []) { [weak self] in self?.followUpWindow.performClose(nil) },
         ]
@@ -80,8 +85,15 @@ public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         return label
     }
 
+    /// Says it once the window has been announced, so neither cuts the other off.
+    public func announce(_ message: String) {
+        let wait = max(0, shownAt.addingTimeInterval(0.9).timeIntervalSinceNow)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { Self.speak(message) }
+    }
+
     public static func speak(_ message: String) {
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+        let source: Any = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp as Any
+        NSAccessibility.post(element: source, notification: .announcementRequested, userInfo: [
             .announcement: message,
             .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])
@@ -101,6 +113,7 @@ public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     }
 
     public func showDescription() {
+        if !descriptionWindow.isKeyWindow { shownAt = Date() }
         NSApp?.activate(ignoringOtherApps: true)
         descriptionWindow.makeKeyAndOrderFront(nil)
         descriptionWindow.makeFirstResponder(descriptionText)
@@ -108,6 +121,7 @@ public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
     public func showFollowUp() {
         guard session.hasDescription else { return session.report("There is no description to ask about yet.") }
+        shownAt = Date()
         NSApp?.activate(ignoringOtherApps: true)
         followUpWindow.makeKeyAndOrderFront(nil)
         followUpWindow.makeFirstResponder(question)
@@ -132,7 +146,8 @@ public final class Windows: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     private func refresh() {
         descriptionStatus.stringValue = session.status
         followUpStatus.stringValue = session.status
-        descriptionText.show(session.description)
+        // Until there is a description, the box holds the status, so it is read on arrival.
+        descriptionText.show(session.hasDescription ? session.description : session.status)
         answers.show(session.followUps
             .map { "You asked: \($0.question)\n\($0.answer)" }
             .joined(separator: "\n\n"))

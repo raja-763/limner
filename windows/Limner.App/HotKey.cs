@@ -3,7 +3,7 @@ using System.Windows.Forms;
 
 namespace Limner.App;
 
-/// <summary>The system-wide Control+Shift+1 shortcut.</summary>
+/// <summary>A system-wide keyboard shortcut.</summary>
 internal sealed class HotKey : NativeWindow, IDisposable
 {
     private const int Id = 1;
@@ -12,11 +12,14 @@ internal sealed class HotKey : NativeWindow, IDisposable
 
     public event Action? Pressed;
 
-    public HotKey()
+    public HotKey(KeyShortcut shortcut)
     {
         CreateHandle(new CreateParams());
-        IsRegistered = Native.RegisterHotKey(Handle, Id,
-            Native.MOD_CONTROL | Native.MOD_SHIFT | Native.MOD_NOREPEAT, '1');
+        var modifiers = Native.MOD_NOREPEAT;
+        if (shortcut.Keys.HasFlag(Keys.Control)) modifiers |= Native.MOD_CONTROL;
+        if (shortcut.Keys.HasFlag(Keys.Shift)) modifiers |= Native.MOD_SHIFT;
+        if (shortcut.Keys.HasFlag(Keys.Alt)) modifiers |= Native.MOD_ALT;
+        IsRegistered = Native.RegisterHotKey(Handle, Id, modifiers, (uint)(shortcut.Keys & Keys.KeyCode));
     }
 
     protected override void WndProc(ref Message message)

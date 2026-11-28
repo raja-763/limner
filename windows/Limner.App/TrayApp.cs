@@ -14,7 +14,10 @@ internal sealed class TrayApp : ApplicationContext
     private readonly KeyStore _keys = new();
     private readonly LimnerWindows _windows;
     private readonly NotifyIcon _icon;
-    private readonly HotKey _hotKey;
+    private readonly ToolStripItem _describeItem;
+    private readonly PreferencesWindow _preferences;
+    private KeyShortcut _shortcut = KeyShortcut.Load();
+    private HotKey? _hotKey;
     private bool _hasDescribed;
 
     public TrayApp()
@@ -26,29 +29,77 @@ internal sealed class TrayApp : ApplicationContext
                 "No API key yet. Press Control K to add one, then Control T to try again.");
             return await client.SendAsync(conversation, onText, cancellation);
         }, message => windows?.Announce(message));
-        _windows = windows = new LimnerWindows(session) { SetKey = () => SetKey() };
+        _windows = windows = new LimnerWindows(session)
+        {
+            SetKey = () => SetKey(),
+            OpenPreferences = () => _preferences!.Show(),
+        };
+        _preferences = new PreferencesWindow(new PreferenceActions
+        {
+            Shortcut = () => _shortcut,
+            SetShortcut = Change,
+            PauseShortcut = Pause,
+            HasKey = () => _keys.Load() != null,
+            SetKey = () => SetKey(),
+            StartsWithWindows = StartsWithWindows,
+            ToggleStartWithWindows = () => SetStartsWithWindows(!StartsWithWindows()),
+            Announce = message => _windows.Announce(message, _preferences!.Form),
+        });
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("&Describe focused item (Control+Shift+1)", null, (_, _) => Describe());
+        _describeItem = menu.Items.Add("&Describe focused item", null, (_, _) => Describe());
         menu.Items.Add("&Show last description", null, (_, _) => ShowLast());
         menu.Items.Add("Ask a &follow-up", null, (_, _) => _windows.ShowFollowUp());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Set Claude API &key...", null, (_, _) => SetKey());
-        var startup = new ToolStripMenuItem("Start with &Windows") { Checked = StartsWithWindows() };
-        startup.Click += (_, _) => startup.Checked = SetStartsWithWindows(!startup.Checked);
-        menu.Items.Add(startup);
+        menu.Items.Add("&Preferences...", null, (_, _) => _preferences.Show());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("E&xit", null, (_, _) => ExitThread());
 
         _icon = new NotifyIcon
         {
-            Icon = SystemIcons.Information, Text = "Limner: Control+Shift+1", ContextMenuStrip = menu, Visible = true,
+            Icon = SystemIcons.Information, Text = "Limner", ContextMenuStrip = menu, Visible = true,
         };
         _icon.DoubleClick += (_, _) => ShowLast();
 
-        _hotKey = new HotKey();
+        if (!Register())
+            _windows.Fail($"Another app is already using {_shortcut.Name}. Press Control Comma to choose another.");
+    }
+
+    private bool Register()
+    {
+        _hotKey?.Dispose();
+        _hotKey = new HotKey(_shortcut);
         _hotKey.Pressed += Describe;
-        if (!_hotKey.IsRegistered) _windows.Fail("Another app is already using Control Shift 1.");
+        _describeItem.Text = $"&Describe focused item ({_shortcut.Name})";
+        _icon.Text = $"Limner: {_shortcut.Name}";
+        return _hotKey.IsRegistered;
+    }
+
+    private void Pause(bool paused)
+    {
+        if (paused)
+        {
+            _hotKey?.Dispose();
+            _hotKey = null;
+        }
+        else if (_hotKey == null)
+        {
+            Register();
+        }
+    }
+
+    /// <summary>Takes a new shortcut if no other app has it.</summary>
+    private bool Change(KeyShortcut shortcut)
+    {
+        Pause(true);
+        using (var trial = new HotKey(shortcut))
+        {
+            if (!trial.IsRegistered) return false;
+        }
+        _shortcut = shortcut;
+        shortcut.Save();
+        return true;
     }
 
     private void Describe()
@@ -69,7 +120,7 @@ internal sealed class TrayApp : ApplicationContext
     private void ShowLast()
     {
         if (_hasDescribed) _windows.ShowDescription();
-        else _windows.Fail("Nothing described yet. Move to an item and press Control Shift 1.");
+        else _windows.Fail($"Nothing described yet. Move to an item and press {_shortcut.Name}.");
     }
 
     /// <summary>The client to use, asking for a key the first time. Null if the user gives none.</summary>
@@ -108,7 +159,8 @@ internal sealed class TrayApp : ApplicationContext
 
     protected override void ExitThreadCore()
     {
-        _hotKey.Dispose();
+        _hotKey?.Dispose();
+        _preferences.Dispose();
         _icon.Visible = false;
         _icon.Dispose();
         _windows.Dispose();
