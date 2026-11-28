@@ -169,21 +169,19 @@ final class AppTests: XCTestCase {
         XCTAssertNil(ItemPicture(imageData: Data("not a picture".utf8)))
     }
 
-    func testTheScreenshotIsReadThenRemoved() throws {
-        let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VoiceOverCursorScreenshot-\(UUID().uuidString).png")
-        try Self.png(width: 8, height: 8).write(to: file)
-        let item = try ItemReader.take(screenshot: file, spokenText: "image")
-        XCTAssertEqual(item.spokenText, "image")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    func testOnlyTheItemsOutlineIsCaptured() throws {
+        let area = try XCTUnwrap(ItemReader.area(fromEdges: [606, 279, 906, 439]))
+        XCTAssertEqual(area, CGRect(x: 606, y: 279, width: 300, height: 160))
+        let file = URL(fileURLWithPath: "/tmp/x.png")
+        XCTAssertEqual(ItemReader.captureArguments(area, to: file), ["-x", "-t", "png", "-R606,279,300,160", "/tmp/x.png"])
+        // A display to the left has negative positions.
+        XCTAssertEqual(ItemReader.area(fromEdges: [-1900, -90, -1800, -40])?.origin, CGPoint(x: -1900, y: -90))
     }
 
-    func testOtherFilesAreNeverRemoved() throws {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("holiday-\(UUID().uuidString).png")
-        try Self.png(width: 8, height: 8).write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-        _ = try ItemReader.take(screenshot: file, spokenText: "")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    func testAnEmptyOutlineIsNotCaptured() {
+        XCTAssertNil(ItemReader.area(fromEdges: [10, 10, 10, 10]))
+        XCTAssertNil(ItemReader.area(fromEdges: [10, 10, 12, 200]))
+        XCTAssertNil(ItemReader.area(fromEdges: [1, 2]))
     }
 
     func testCopiedPictureIsUsedWithoutVoiceOver() throws {

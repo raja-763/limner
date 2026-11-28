@@ -16,6 +16,8 @@ public enum ItemError: LocalizedError, Equatable {
     case noPicture
     case notAllowed
     case scriptingOff(String)
+    case noScreenAccess
+    case notOnScreen
     case cannotRead
 
     public var errorDescription: String? {
@@ -27,11 +29,15 @@ public enum ItemError: LocalizedError, Equatable {
             return "Limner may not ask VoiceOver yet. In System Settings, open Privacy and Security, "
                 + "Automation, and turn on VoiceOver under Limner."
         case .scriptingOff(let reason):
-            return "VoiceOver did not hand over the item. In VoiceOver Utility, General, turn on "
+            return "VoiceOver did not say where the item is. In VoiceOver Utility, General, turn on "
                 + "Allow VoiceOver to be controlled with AppleScript. (\(reason))"
+        case .noScreenAccess:
+            return "Limner may not see the screen yet. In System Settings, open Privacy and Security, "
+                + "Screen and System Audio Recording, turn on Limner, then quit and reopen Limner."
+        case .notOnScreen:
+            return "That item is not visible on screen. Scroll it into view and try again."
         case .cannotRead:
-            return "VoiceOver saved the picture but Limner could not open it. In System Settings, open "
-                + "Privacy and Security, Files and Folders, and allow Limner to use the Desktop folder."
+            return "The picture of the item could not be taken."
         }
     }
 }
@@ -39,38 +45,78 @@ public enum ItemError: LocalizedError, Equatable {
 /// Gets the item under the VoiceOver cursor, or the copied picture when VoiceOver is off.
 @MainActor
 public enum ItemReader {
-    /// VoiceOver takes the picture itself, so Limner needs no screen recording permission.
+    /// VoiceOver says where its cursor is. Its own screenshot command is not used: with two
+    /// displays it can return every screen instead of the one item.
     private static let script = """
     tell application "VoiceOver"
         set spoken to ""
         try
             set spoken to (text under cursor of vo cursor) as text
         end try
-        tell vo cursor to set shot to grab screenshot
+        set area to bounds of vo cursor
     end tell
-    return {shot as text, spoken}
+    return {area, spoken}
     """
+
+    private static let smallestSide: CGFloat = 8
 
     public static func current() throws -> FocusedItem {
         guard NSWorkspace.shared.isVoiceOverEnabled else { return try fromClipboard(.general) }
         var failure: NSDictionary?
         let result = NSAppleScript(source: script)?.executeAndReturnError(&failure)
-        guard let result, failure == nil, let path = result.atIndex(1)?.stringValue else {
+        guard let result, failure == nil, let bounds = result.atIndex(1) else {
             let number = failure?[NSAppleScript.errorNumber] as? Int
             if number == -1743 { throw ItemError.notAllowed }
             throw ItemError.scriptingOff(failure?[NSAppleScript.errorMessage] as? String ?? "no answer")
         }
-        return try take(screenshot: URL(fileURLWithPath: path), spokenText: result.atIndex(2)?.stringValue ?? "")
+        let edges = (0..<bounds.numberOfItems).compactMap { bounds.atIndex($0 + 1)?.doubleValue }
+        guard let area = area(fromEdges: edges) else { throw ItemError.notOnScreen }
+        guard CGPreflightScreenCaptureAccess() else {
+            CGRequestScreenCaptureAccess()
+            throw ItemError.noScreenAccess
+        }
+        return FocusedItem(picture: try capture(area), spokenText: result.atIndex(2)?.stringValue ?? "")
     }
 
-    /// Reads VoiceOver's screenshot and removes it, so none pile up.
-    static func take(screenshot: URL, spokenText: String) throws -> FocusedItem {
-        guard let data = try? Data(contentsOf: screenshot) else { throw ItemError.cannotRead }
-        if screenshot.lastPathComponent.hasPrefix("VoiceOverCursorScreenshot") {
-            try? FileManager.default.removeItem(at: screenshot)
+    /// Asks for both permissions at startup, so their questions do not move the
+    /// VoiceOver cursor away from the first item described.
+    public static func askForPermissions() {
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+        DispatchQueue.global().async {
+            let voiceOver = NSAppleEventDescriptor(bundleIdentifier: "com.apple.VoiceOver")
+            if let address = voiceOver.aeDesc {
+                _ = AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, true)
+            }
         }
-        guard let picture = ItemPicture(imageData: data) else { throw ItemError.cannotRead }
-        return FocusedItem(picture: picture, spokenText: spokenText)
+    }
+
+    /// The rectangle VoiceOver reports as left, top, right and bottom, or nil if there is
+    /// nothing there to see.
+    static func area(fromEdges edges: [Double]) -> CGRect? {
+        guard edges.count == 4 else { return nil }
+        let width = edges[2] - edges[0], height = edges[3] - edges[1]
+        guard width >= smallestSide, height >= smallestSide else { return nil }
+        return CGRect(x: edges[0], y: edges[1], width: width, height: height)
+    }
+
+    /// The arguments that make the system's screenshot tool silently save only this area.
+    static func captureArguments(_ area: CGRect, to file: URL) -> [String] {
+        ["-x", "-t", "png",
+         "-R\(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))", file.path]
+    }
+
+    private static func capture(_ area: CGRect) throws -> ItemPicture {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("limner-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let tool = Process()
+        tool.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        tool.arguments = captureArguments(area, to: file)
+        try tool.run()
+        tool.waitUntilExit()
+        guard tool.terminationStatus == 0, let data = try? Data(contentsOf: file),
+              let picture = ItemPicture(imageData: data) else { throw ItemError.cannotRead }
+        return picture
     }
 
     static func fromClipboard(_ pasteboard: NSPasteboard) throws -> FocusedItem {

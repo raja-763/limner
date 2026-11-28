@@ -25,9 +25,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Limner asks VoiceOver for the item under its cursor so it can describe it.</string>
-	<key>NSDesktopFolderUsageDescription</key>
-	<string>VoiceOver saves a picture of the item on your Desktop. Limner reads it and removes it right away.</string>
+	<string>Limner asks VoiceOver where its cursor is so it can describe that item.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

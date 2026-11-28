@@ -11,8 +11,11 @@ It lives in the Mac menu bar and the Windows system tray, and is worked entirely
 
 | | Describe the focused item |
 |---|---|
-| Mac | **Control+Option+Command+Shift+1** |
+| Mac | **Control+Command+Shift+1** |
 | Windows | **Control+Shift+1** |
+
+On a Mac, **Control+Option+Command+Shift+1** works too, but only with VoiceOver off: Control+Option
+is VoiceOver's own modifier, so VoiceOver takes that combination before any app can.
 
 ## Install
 
@@ -25,11 +28,12 @@ Download the newest version from [Releases](https://github.com/raja-763/limner/r
    **System Settings > Privacy & Security** and choose **Open Anyway**.
 3. Limner appears in the menu bar. It has no Dock icon.
 
-The first time you describe something, macOS asks two things. Allow both:
+Limner needs two permissions, and asks for them when it starts with VoiceOver on:
 
-- **Limner wants to control VoiceOver**: this is how it gets the item under the VoiceOver cursor.
-- **Limner wants to use your Desktop folder**: VoiceOver saves the picture of that item there.
-  Limner reads it and removes it right away.
+- **Control VoiceOver**: this is how it finds the item under the VoiceOver cursor. Choose **Allow**.
+- **Screen & System Audio Recording**: so it can take a picture of that one item. In
+  **System Settings > Privacy & Security**, turn on Limner, then quit Limner and open it again.
+  Limner records no audio and takes a picture only when you press the shortcut.
 
 VoiceOver also needs **Allow VoiceOver to be controlled with AppleScript**, in VoiceOver Utility
 under General.
@@ -43,7 +47,7 @@ warn about an unknown publisher: choose **More info**, then **Run anyway**. Choo
 ## Claude API key
 
 Limner uses Claude (Claude Sonnet 5.5) through your own API key. Make one at
-[console.anthropic.com](https://console.anthropic.com). Limner asks for it the first time, or press
+[console.anthropic.com](https://console.anthropic.com), limited to a single workspace. Limner asks for it the first time, or press
 **Command+K** (Mac) or **Control+K** (Windows) in a Limner window. It is kept in the Mac keychain,
 or encrypted for your Windows account. Use of the key is billed by Anthropic, separately from a
 Claude subscription.

@@ -10,6 +10,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private let log = Logger(subsystem: "app.limner.mac", category: "shortcut")
     private var statusItem: NSStatusItem?
     private var hotKey: HotKey?
+    private var otherHotKey: HotKey?
     private lazy var windows: Windows = {
         let session = Session(send: { [weak self] conversation, onText in
             guard let client = self?.client() else { throw KeyMissing() }
@@ -35,7 +36,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
         let menu = NSMenu()
         let describe = menu.addItem(withTitle: "Describe Focused Item", action: #selector(describeItem), keyEquivalent: "1")
-        describe.keyEquivalentModifierMask = [.control, .option, .command, .shift]
+        describe.keyEquivalentModifierMask = [.control, .command, .shift]
         menu.addItem(withTitle: "Show Last Description", action: #selector(showLast), keyEquivalent: "")
         menu.addItem(withTitle: "Ask a Follow-up", action: #selector(askFollowUp), keyEquivalent: "")
         menu.addItem(.separator())
@@ -49,9 +50,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         statusItem = item
 
         hotKey = HotKey.summon { [weak self] in self?.describeItem() }
+        otherHotKey = HotKey.summonWithOption { [weak self] in self?.describeItem() }
+        ItemReader.askForPermissions()
         log.notice("started, shortcut registered: \(self.hotKey != nil, privacy: .public)")
         if hotKey == nil {
-            windows.fail("Another app is already using Control Option Command Shift 1.")
+            windows.fail("Another app is already using Control Command Shift 1.")
         }
     }
 
@@ -64,7 +67,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             hasDescribed = true
             windows.describe(item)
         } catch {
-            log.notice("item not read")
+            // The kind of problem only: never what was on screen.
+            log.notice("item not read: \(String(describing: type(of: error)), privacy: .public)")
             windows.fail(error.localizedDescription)
         }
     }
@@ -73,7 +77,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         if hasDescribed {
             windows.showDescription()
         } else {
-            windows.fail("Nothing described yet. Put VoiceOver on an item and press Control Option Command Shift 1.")
+            windows.fail("Nothing described yet. Put VoiceOver on an item and press Control Command Shift 1.")
         }
     }
 
