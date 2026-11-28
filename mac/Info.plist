@@ -5,27 +5,27 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Limner</string>
+	<string>EazyDesc</string>
 	<key>CFBundleExecutable</key>
-	<string>Limner</string>
+	<string>EazyDesc</string>
 	<key>CFBundleIconFile</key>
-	<string>Limner</string>
+	<string>EazyDesc</string>
 	<key>CFBundleIdentifier</key>
 	<string>app.limner.mac</string>
 	<key>CFBundleName</key>
-	<string>Limner</string>
+	<string>EazyDesc</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.0</string>
+	<string>1.1.0</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Limner asks VoiceOver where its cursor is so it can describe that item.</string>
+	<string>EazyDesc asks VoiceOver where its cursor is so it can describe that item.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="EazyDesc.Core/EazyDesc.Core.csproj" />
+  <Project Path="EazyDesc.App/EazyDesc.App.csproj" />
+  <Project Path="EazyDesc.Tests/EazyDesc.Tests.csproj" />
+</Solution>

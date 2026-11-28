@@ -20,20 +20,20 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Build
-        run: dotnet build windows/Limner.slnx -c Release
+        run: dotnet build windows/EazyDesc.slnx -c Release
       - name: Test
-        run: dotnet test windows/Limner.Tests -c Release --no-build --logger "console;verbosity=normal"
+        run: dotnet test windows/EazyDesc.Tests -c Release --no-build --logger "console;verbosity=normal"
       - name: Publish
-        run: dotnet publish windows/Limner.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o windows/dist
+        run: dotnet publish windows/EazyDesc.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o windows/dist
       - name: Self-test the published app
         shell: pwsh
         run: |
           $report = Join-Path $env:RUNNER_TEMP 'self-test.txt'
-          $app = Start-Process -FilePath windows/dist/Limner.exe -ArgumentList '--self-test', "`"$report`"" -Wait -PassThru
+          $app = Start-Process -FilePath windows/dist/EazyDesc.exe -ArgumentList '--self-test', "`"$report`"" -Wait -PassThru
           Get-Content $report
           exit $app.ExitCode
       - uses: actions/upload-artifact@v7
         with:
-          name: Limner-windows-x64
-          path: windows/dist/Limner.exe
+          name: EazyDesc-windows-x64
+          path: windows/dist/EazyDesc.exe
           if-no-files-found: error
