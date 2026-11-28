@@ -65,6 +65,40 @@ public class EndToEndTests
         scene.WaitForWindow("Limner test mail");
     }
 
+    /// <summary>Says which step goes wrong if a covered window cannot be pictured.</summary>
+    [Fact]
+    public void ACoveredWindowCanStillDrawItself()
+    {
+        using var scene = new Scene(startLimner: false);
+        scene.Focus();
+        scene.DrawCurtain();
+        var element = AutomationElement.FocusedElement;
+        var name = element.Current.Name;
+        var window = ItemReader.WindowHolding(element);
+        var facts = $"focused '{name}', its window {window}, test window {scene.FormHandle}, " +
+                    $"curtain {scene.CurtainHandle}, in front {Native.GetForegroundWindow()}";
+        Assert.True(Native.GetWindowRect(window, out var edges), facts);
+        var tried = "";
+        var red = false;
+        foreach (var way in new[] { 2u, 0u, 1u, 3u })
+        {
+            using var picture = new Bitmap(edges.Right - edges.Left, edges.Bottom - edges.Top);
+            bool printed;
+            using (var graphics = Graphics.FromImage(picture))
+            {
+                var context = graphics.GetHdc();
+                printed = Native.PrintWindow(window, context, way);
+                graphics.ReleaseHdc(context);
+            }
+            var bounds = element.Current.BoundingRectangle;
+            var colour = picture.GetPixel((int)(bounds.X - edges.Left + bounds.Width / 2),
+                (int)(bounds.Y - edges.Top + bounds.Height / 4));
+            tried += $"; way {way}: printed {printed}, colour {colour.R},{colour.G},{colour.B}";
+            red |= colour.R > 200 && colour.G < 60;
+        }
+        Assert.True(red && name == "Red picture", facts + tried);
+    }
+
     private static void WaitForValue(AutomationElement window, string name, string expected)
     {
         var seen = "";
@@ -87,12 +121,14 @@ public class EndToEndTests
     private sealed class Scene : IDisposable
     {
         private readonly Thread _thread;
-        private readonly Process _limner;
+        private readonly Process? _limner;
+        public IntPtr FormHandle => (IntPtr)_form.Invoke(() => _form.Handle);
+        public IntPtr CurtainHandle => (IntPtr)_form.Invoke(() => _curtain!.Handle);
         private Form _form = null!;
         private Button _item = null!;
         private Form? _curtain;
 
-        public Scene(string url)
+        public Scene(string url = "", bool startLimner = true)
         {
             var ready = new ManualResetEventSlim();
             _thread = new Thread(() =>
@@ -111,6 +147,7 @@ public class EndToEndTests
             _thread.Start();
             Assert.True(ready.Wait(10_000), "test window did not open");
 
+            if (!startLimner) return;
             var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Limner.exe")) { UseShellExecute = false };
             start.Environment["LIMNER_API_URL"] = url;
             _limner = Process.Start(start)!;
@@ -161,13 +198,13 @@ public class EndToEndTests
                 }
                 Thread.Sleep(200);
             }
-            Assert.Fail($"No window '{title}' in front; '{front}' was. Limner exited: {_limner.HasExited}");
+            Assert.Fail($"No window '{title}' in front; '{front}' was. Limner exited: {_limner?.HasExited}");
             return null!;
         }
 
         public void Dispose()
         {
-            try { _limner.Kill(); _limner.WaitForExit(5000); }
+            try { _limner?.Kill(); _limner?.WaitForExit(5000); }
             catch (InvalidOperationException) { }
             _form.Invoke(() => _curtain?.Close());
             _form.Invoke(_form.Close);
