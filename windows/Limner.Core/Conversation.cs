@@ -11,7 +11,7 @@ public sealed record PicturePart(byte[] Data, string MediaType) : Part;
 /// <summary>A block from Claude's reply that goes back unchanged.</summary>
 public sealed record RawPart(JsonElement Json) : Part;
 
-public sealed record Message(bool FromUser, IReadOnlyList<Part> Parts);
+public sealed record Turn(bool FromUser, IReadOnlyList<Part> Parts);
 
 /// <summary>A finished answer from Claude.</summary>
 public sealed record Reply(IReadOnlyList<Part> Parts)
@@ -34,7 +34,7 @@ public sealed class Conversation
         "blank, cut off or too unclear to make out, begin with \"Couldn't make this out\" and say why. " +
         "Answer follow-up questions directly and briefly. Write short plain paragraphs without Markdown.";
 
-    private readonly List<Message> _messages;
+    private readonly List<Turn> _messages;
 
     /// <summary>Starts with the picture and, if the screen reader gave any, its words for the same item.</summary>
     public Conversation(byte[] picture, string mediaType, string spokenText = "")
@@ -42,22 +42,22 @@ public sealed class Conversation
         var request = "Describe this.";
         var spoken = spokenText.Trim();
         if (spoken.Length > 0) request += $" The screen reader reports the focused item as: {spoken}";
-        _messages = [new Message(true, [new PicturePart(picture, mediaType), new TextPart(request)])];
+        _messages = [new Turn(true, [new PicturePart(picture, mediaType), new TextPart(request)])];
     }
 
-    public IReadOnlyList<Message> Messages => _messages;
+    public IReadOnlyList<Turn> Messages => _messages;
 
     /// <summary>True while the last question has no answer yet.</summary>
     public bool IsWaiting => _messages[^1].FromUser;
 
     public void Ask(string question)
     {
-        if (!IsWaiting) _messages.Add(new Message(true, [new TextPart(question)]));
+        if (!IsWaiting) _messages.Add(new Turn(true, [new TextPart(question)]));
     }
 
     public void Record(Reply reply)
     {
-        if (IsWaiting) _messages.Add(new Message(false, reply.Parts));
+        if (IsWaiting) _messages.Add(new Turn(false, reply.Parts));
     }
 
     /// <summary>Takes back a follow-up that got no answer. The picture itself stays, to try again.</summary>

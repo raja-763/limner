@@ -48,7 +48,7 @@ public sealed class ClaudeClient
         Messages = conversation.Messages.Select(ConvertMessage).ToList(),
     };
 
-    private static BetaMessageParam ConvertMessage(Message message)
+    private static BetaMessageParam ConvertMessage(Turn message)
     {
         var content = message.Parts.Select(ConvertPart).ToList();
         if (message.FromUser) return new BetaUserMessageParam { Content = content };
