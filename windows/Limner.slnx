@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Limner.Core/Limner.Core.csproj" />
+  <Project Path="Limner.App/Limner.App.csproj" />
+  <Project Path="Limner.Tests/Limner.Tests.csproj" />
+</Solution>
