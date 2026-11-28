@@ -63,14 +63,14 @@ internal static class ItemReader
         var lookup = Task.Run(() =>
         {
             var element = AutomationElement.FocusedElement;
-            if (element == null) return ((Rectangle Area, string Name)?)null;
+            if (element == null) return ((Rectangle Area, string Name, IntPtr Window)?)null;
             var info = element.Current;
             // The desktop and taskbar are not messages.
             if (info.ClassName is "Progman" or "WorkerW" or "Shell_TrayWnd") return null;
             var bounds = info.BoundingRectangle;
             if (bounds.IsEmpty || double.IsInfinity(bounds.Width) || double.IsInfinity(bounds.Height)) return null;
             var area = Rectangle.FromLTRB((int)bounds.Left, (int)bounds.Top, (int)bounds.Right, (int)bounds.Bottom);
-            return (area, info.Name ?? "");
+            return (area, info.Name ?? "", WindowHolding(element));
         });
         try
         {
@@ -78,7 +78,8 @@ internal static class ItemReader
             var visible = Rectangle.Intersect(found.Area, SystemInformation.VirtualScreen);
             if (visible.Width < SmallestSide || visible.Height < SmallestSide) return null;
             // The window's own picture comes first: a screen curtain is not in it.
-            using var picture = FromWindow(Native.GetForegroundWindow(), visible) ?? FromScreen(visible);
+            var window = found.Window != IntPtr.Zero ? found.Window : Native.GetForegroundWindow();
+            using var picture = FromWindow(window, visible) ?? FromScreen(visible);
             if (IsBlack(picture)) throw new ItemException(Blank);
             return new FocusedItem(ItemPicture.From(picture), found.Name);
         }
@@ -93,6 +94,17 @@ internal static class ItemReader
         }
     }
 
+    /// <summary>The top-level window the element belongs to, whatever is lying over it.</summary>
+    private static IntPtr WindowHolding(AutomationElement element)
+    {
+        for (var current = element; current != null; current = TreeWalker.RawViewWalker.GetParent(current))
+        {
+            var handle = (IntPtr)current.Current.NativeWindowHandle;
+            if (handle != IntPtr.Zero) return Native.GetAncestor(handle, Native.GA_ROOT);
+        }
+        return IntPtr.Zero;
+    }
+
     /// <summary>
     /// Asks the window to draw itself and cuts out the item. Null if the item is not in that
     /// window or the window will not draw.
@@ -102,25 +114,29 @@ internal static class ItemReader
         if (window == IntPtr.Zero || !Native.GetWindowRect(window, out var edges)) return null;
         var frame = Rectangle.FromLTRB(edges.Left, edges.Top, edges.Right, edges.Bottom);
         if (!frame.Contains(item.Location + new Size(item.Width / 2, item.Height / 2))) return null;
-        using var whole = new Bitmap(frame.Width, frame.Height);
-        using (var graphics = Graphics.FromImage(whole))
-        {
-            var context = graphics.GetHdc();
-            try
-            {
-                if (!Native.PrintWindow(window, context, Native.PW_RENDERFULLCONTENT)) return null;
-            }
-            finally
-            {
-                graphics.ReleaseHdc(context);
-            }
-        }
         var part = Rectangle.Intersect(item, frame);
         if (part.Width < SmallestSide || part.Height < SmallestSide) return null;
         part.Offset(-frame.X, -frame.Y);
-        var cut = whole.Clone(part, whole.PixelFormat);
-        if (!IsBlack(cut)) return cut;
-        cut.Dispose();
+        // Some windows only draw one way.
+        foreach (var way in new[] { Native.PW_RENDERFULLCONTENT, 0u })
+        {
+            using var whole = new Bitmap(frame.Width, frame.Height);
+            using (var graphics = Graphics.FromImage(whole))
+            {
+                var context = graphics.GetHdc();
+                try
+                {
+                    if (!Native.PrintWindow(window, context, way)) continue;
+                }
+                finally
+                {
+                    graphics.ReleaseHdc(context);
+                }
+            }
+            var cut = whole.Clone(part, whole.PixelFormat);
+            if (!IsBlack(cut)) return cut;
+            cut.Dispose();
+        }
         return null;
     }
 
