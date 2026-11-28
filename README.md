@@ -20,7 +20,7 @@ is why the default is not Control+Option+Command+Shift+1.
 
 ## Install
 
-Download the newest version from [Releases](https://github.com/raja-763/limner/releases).
+Download the newest version from [Releases](https://github.com/lisan-hasnain-786/limner/releases).
 
 ### Mac (macOS 14 or later)
 
