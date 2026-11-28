@@ -48,11 +48,12 @@ public sealed class ClaudeClient
         Messages = conversation.Messages.Select(ConvertMessage).ToList(),
     };
 
-    private static BetaMessageParam ConvertMessage(Message message) => new()
+    private static BetaMessageParam ConvertMessage(Message message)
     {
-        Role = message.FromUser ? Role.User : Role.Assistant,
-        Content = message.Parts.Select(ConvertPart).ToList(),
-    };
+        var content = message.Parts.Select(ConvertPart).ToList();
+        if (message.FromUser) return new BetaUserMessageParam { Content = content };
+        return new BetaAssistantMessageParam { Content = content };
+    }
 
     private static BetaContentBlockParam ConvertPart(Part part) => part switch
     {
