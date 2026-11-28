@@ -95,7 +95,7 @@ internal static class ItemReader
     }
 
     /// <summary>The top-level window the element belongs to, whatever is lying over it.</summary>
-    internal static IntPtr WindowHolding(AutomationElement element)
+    private static IntPtr WindowHolding(AutomationElement element)
     {
         for (var current = element; current != null; current = TreeWalker.RawViewWalker.GetParent(current))
         {

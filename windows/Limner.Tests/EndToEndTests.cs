@@ -30,7 +30,11 @@ public class EndToEndTests
         mock.Answer("It is red.");
         using var scene = new Scene(mock.Url);
         scene.Focus();
-        if (curtain) scene.DrawCurtain();
+        if (curtain)
+        {
+            scene.DrawCurtain();
+            scene.Focus();
+        }
 
         Keyboard.Press(Control, Shift, '1');
         var description = scene.WaitForWindow("Limner Description");
@@ -65,38 +69,28 @@ public class EndToEndTests
         scene.WaitForWindow("Limner test mail");
     }
 
-    /// <summary>Says which step goes wrong if a covered window cannot be pictured.</summary>
     [Fact]
-    public void ACoveredWindowCanStillDrawItself()
+    public void ACoveredWindowIsStillPictured()
     {
         using var scene = new Scene(startLimner: false);
         scene.Focus();
         scene.DrawCurtain();
-        var element = AutomationElement.FocusedElement;
-        var name = element.Current.Name;
-        var window = ItemReader.WindowHolding(element);
-        var facts = $"focused '{name}', its window {window}, test window {scene.FormHandle}, " +
-                    $"curtain {scene.CurtainHandle}, in front {Native.GetForegroundWindow()}";
-        Assert.True(Native.GetWindowRect(window, out var edges), facts);
-        var tried = "";
-        var red = false;
-        foreach (var way in new[] { 2u, 0u, 1u, 3u })
-        {
-            using var picture = new Bitmap(edges.Right - edges.Left, edges.Bottom - edges.Top);
-            bool printed;
-            using (var graphics = Graphics.FromImage(picture))
-            {
-                var context = graphics.GetHdc();
-                printed = Native.PrintWindow(window, context, way);
-                graphics.ReleaseHdc(context);
-            }
-            var bounds = element.Current.BoundingRectangle;
-            var colour = picture.GetPixel((int)(bounds.X - edges.Left + bounds.Width / 2),
-                (int)(bounds.Y - edges.Top + bounds.Height / 4));
-            tried += $"; way {way}: printed {printed}, colour {colour.R},{colour.G},{colour.B}";
-            red |= colour.R > 200 && colour.G < 60;
-        }
-        Assert.True(red && name == "Red picture", facts + tried);
+        scene.Focus();
+        var bounds = AutomationElement.FocusedElement.Current.BoundingRectangle;
+        var (x, y) = ((int)(bounds.X + bounds.Width / 2), (int)(bounds.Y + bounds.Height / 4));
+
+        // The curtain really hides the item from a picture of the screen.
+        using var screen = new Bitmap(1, 1);
+        using (var graphics = Graphics.FromImage(screen))
+            graphics.CopyFromScreen(x, y, 0, 0, screen.Size);
+        Assert.Equal(Color.Black.ToArgb(), screen.GetPixel(0, 0).ToArgb());
+
+        FocusedItem? item = null;
+        Sta.Run(() => item = ItemReader.Current());
+        Assert.Equal("Red picture", item!.SpokenText);
+        using var picture = new Bitmap(new MemoryStream(item.Picture.Data));
+        var middle = picture.GetPixel(picture.Width / 2, picture.Height / 4);
+        Assert.True(middle.R > 200 && middle.G < 60, $"colour {middle}, size {picture.Size}");
     }
 
     private static void WaitForValue(AutomationElement window, string name, string expected)
@@ -221,7 +215,6 @@ internal sealed class Curtain : Form
         StartPosition = FormStartPosition.Manual;
         BackColor = Color.Black;
         ShowInTaskbar = false;
-        TopMost = true;
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -230,9 +223,9 @@ internal sealed class Curtain : Form
     {
         get
         {
-            const int layered = 0x80000, transparent = 0x20, noActivate = 0x08000000, toolWindow = 0x80;
+            const int topMost = 0x8, layered = 0x80000, transparent = 0x20, noActivate = 0x08000000, toolWindow = 0x80;
             var settings = base.CreateParams;
-            settings.ExStyle |= layered | transparent | noActivate | toolWindow;
+            settings.ExStyle |= topMost | layered | transparent | noActivate | toolWindow;
             return settings;
         }
     }
@@ -240,8 +233,12 @@ internal sealed class Curtain : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        Opacity = 1; // A layered window shows nothing until its opacity is set.
+        // A layered window shows nothing until its opacity is set.
+        SetLayeredWindowAttributes(Handle, 0, 255, 0x2);
     }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr window, uint key, byte alpha, uint flags);
 }
 
 /// <summary>Presses real keys.</summary>
