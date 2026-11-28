@@ -77,7 +77,8 @@ internal sealed class MockClaude : IDisposable
             using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
             var body = JsonDocument.Parse(await reader.ReadToEndAsync()).RootElement.Clone();
             var headers = context.Request.Headers;
-            Requests.Enqueue(new Request(context.Request.Url!.AbsolutePath, headers["x-api-key"],
+            Requests.Enqueue(new Request(context.Request.Url!.AbsolutePath, // The official library may send the key either way.
+                headers["x-api-key"] ?? headers["Authorization"]?.Replace("Bearer ", ""),
                 headers["anthropic-beta"], headers["anthropic-version"], body));
 
             if (!_answers.TryDequeue(out var answer)) answer = (500, "{}");
